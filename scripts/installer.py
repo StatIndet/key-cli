@@ -366,6 +366,38 @@ def deploy(args):
     )
 
 
+def clipboard_service(action):
+    systemctl = ["systemctl", "--user"]
+    run([*systemctl, "daemon-reload"])
+    if action == "disable":
+        run([*systemctl, "disable", "--now", UNIT])
+        return
+
+    # The source installer also runs without the key-cli Python package.
+    # Import only the selected compositor's environment, never the entire shell.
+    signature = os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+    desktop = os.getenv("XDG_CURRENT_DESKTOP", "").lower().split(":")
+    if "hyprland" in desktop or (signature and "niri" not in desktop):
+        runtime = os.getenv("XDG_RUNTIME_DIR")
+        display = os.getenv("WAYLAND_DISPLAY")
+        if not (
+            runtime
+            and display
+            and signature
+            and Path(signature).name == signature
+            and (Path(runtime) / display).is_socket()
+            and (Path(runtime) / "hypr" / signature / ".socket.sock").is_socket()
+        ):
+            raise ValueError("No active Hyprland session for clipboard capture")
+        names = ["WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"]
+        if os.getenv("XDG_CURRENT_DESKTOP"):
+            names.append("XDG_CURRENT_DESKTOP")
+        run([*systemctl, "import-environment", *names])
+    else:
+        run([*systemctl, "is-active", "niri.service"])
+    run([*systemctl, "enable", "--now", UNIT])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
@@ -414,18 +446,7 @@ def main():
         elif args.clipboard:
             if args.root != Path("/"):
                 raise ValueError("Services cannot target a test root")
-            run(["systemctl", "--user", "daemon-reload"])
-            if args.clipboard == "enable":
-                run(["systemctl", "--user", "is-active", "niri.service"])
-            run(
-                [
-                    "systemctl",
-                    "--user",
-                    "enable" if args.clipboard == "enable" else "disable",
-                    "--now",
-                    UNIT,
-                ]
-            )
+            clipboard_service(args.clipboard)
         elif args.deploy or args.root != Path("/") and (args.uninstall or args.keyboard):
             keyboard(args) if args.keyboard else deploy(args)
         else:
