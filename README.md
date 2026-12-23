@@ -152,18 +152,22 @@ If using a venv, substitute `.venv/bin/key` in the diagnostic commands above.
 
 Clipboard capture uses the separate `clavis-clipboard.service` user service. It continues
 across shell restarts and is independent of keyboard permissions or monitor failures.
-The packaged unit requires an active `niri.service`.
+One watcher supports both Niri and Hyprland. Niri uses `niri.service`. On Hyprland,
+the Clavis login hook imports the current Wayland environment and starts
+`clavis-hyprland.target`. Neither compositor is started by key-cli.
 
-After installing the source unit or configuring the development override, enable capture explicitly:
+After installing the updated unit or configuring the development override, enable
+capture explicitly from a terminal inside the desired session. Run this once after
+upgrading an older Niri-only unit to register the additional autostart link.
 
 ```bash
-systemctl --user is-active niri.service
-systemctl --user daemon-reload
-systemctl --user enable --now clavis-clipboard.service
+./scripts/install.sh --clipboard enable
 key clipboard status --format json
 ```
 
-If `niri.service` is inactive, resolve the session setup before starting the watcher.
+See [session setup](docs/installation.md#clipboard-sessions) for standalone Hyprland
+and upgrading an existing user unit.
+
 Check `watcherRunning` in the status response; installed executables alone do not mean
 capture is running. To stop capture without disabling keyboard monitoring:
 
@@ -246,7 +250,7 @@ dependencies, not whether every feature is running.
 | `keyboard_dependency_unavailable` | Install evdev/pyudev in the Python environment used by that `key`; system Python and a venv are separate environments. |
 | `keyboard_device_unavailable` / permission denied | Check optional udev authorization, active local session and device ACLs. Python dependencies do not grant device access. |
 | Watch reports changes but Clavis shows no OSD | Check the Keystone switches and restart Clavis with the intended key-cli version. |
-| Clipboard watcher is inactive | Check `niri.service` and `systemctl --user status clavis-clipboard.service`. |
+| Clipboard watcher is inactive | Check `key doctor --format json`, the active session hook and `systemctl --user status clavis-clipboard.service`. |
 
 ## Checks and removal
 

@@ -46,7 +46,7 @@ After configuration, activate clipboard only when wanted:
 ./scripts/install.sh --clipboard enable
 ```
 
-This checks active niri.service before `enable --now`; it never starts niri. To switch
+This validates the current session before `enable --now`. It never starts a compositor. To switch
 an already running watcher after code changes, explicitly use
 `systemctl --user restart clavis-clipboard.service`. The existing singleton lock prevents
 duplicate capture; no pkill is used. Clavis restart remains your separate choice.
@@ -216,3 +216,42 @@ watchers still require a separate restart. The release source/wheel do not depen
 at runtime. `scripts/build-packages.sh` prepares a checksummed local source and PKGBUILD;
 [release workflows](releasing.md) publish immutable source URLs and Arch packaging files on
 GitHub. AUR publication is a separate manual step.
+
+## Clipboard sessions
+
+The watcher is shared by the user account. One lock in `$XDG_RUNTIME_DIR` prevents
+duplicate capture. It follows one graphical session at a time. Stopping Clavis
+Shell alone leaves the watcher running. Disable capture from either desktop with
+`./scripts/install.sh --clipboard disable`.
+
+- **Niri** starts and stops the enabled unit with `niri.service`. The installer
+  checks the service before enabling capture. Niri needs no Hyprland packages.
+- **Hyprland with Clavis** uses the existing Clavis Lua session hook and
+  `clavis-hyprland.target`. Enable capture inside Hyprland with
+  `./scripts/install.sh --clipboard enable`. The installer checks the Wayland and
+  Hyprland sockets before importing the instance environment into user systemd.
+  There is no requirement to run Niri or UWSM.
+- **Standalone Hyprland** can use the same installer for the current session.
+  If there is no Clavis login hook, the following optional Lua hook starts only
+  an enabled watcher and stops it at logout. Use one login hook per session.
+
+```lua
+hl.on("hyprland.start", function()
+    hl.exec_cmd("systemctl --user is-enabled --quiet clavis-clipboard.service && systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP && systemctl --user start clavis-clipboard.service")
+end)
+hl.on("hyprland.shutdown", function()
+    hl.exec_cmd("systemctl --user stop clavis-clipboard.service")
+end)
+```
+
+For upgrades, inspect `systemctl --user cat clavis-clipboard.service`. A legacy
+unit with `Requisite=niri.service` must be updated by its owner. Repeating
+`--dev-services enable` updates an unchanged base unit supplied by the development
+installer. It preserves units supplied by a package, a source installation, or
+the user. An ExecStart override alone cannot remove a legacy session dependency.
+After updating the unit, repeat `--clipboard enable` to add both autostart links.
+A missing optional target may produce an enablement warning on single-compositor
+systems. Enabling does not restart a watcher that is already running.
+
+Verify `watcherRunning` with `key clipboard status --format json`. For service
+and session diagnostics, see [the doctor contract](protocol.md).
