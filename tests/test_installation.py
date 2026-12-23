@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -71,7 +72,10 @@ def test_development_configuration_without_base_and_retraction(tmp_path, monkeyp
     assert (user / installer.UNIT).is_file()
     custom = override.parent / "90-user.conf"
     custom.write_text("[Service]\nRestartSec=10\n")
+    # Repeated development setup must upgrade a previously supplied base unit.
+    source.write_bytes(source.read_bytes() + b"\n# new release\n")
     installer.dev_services(args)
+    assert (user / installer.UNIT).read_bytes() == source.read_bytes()
     installer.dev_services(SimpleNamespace(dev_services="disable", clavis_unit=None))
     assert custom.exists()
     assert not override.exists()
@@ -214,3 +218,46 @@ def test_development_unit_uses_home_specifier_and_escapes_literal_names(tmp_path
         in unit
     )
     assert str(tmp_path) not in unit
+
+
+def test_clipboard_enable_imports_only_live_hyprland_session(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(installer, "run", calls.append)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "Hyprland")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-2")
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "fixture")
+    instance = tmp_path / "hypr" / "fixture"
+    instance.mkdir(parents=True)
+    with socket.socket(socket.AF_UNIX) as display, socket.socket(socket.AF_UNIX) as control:
+        display.bind(str(tmp_path / "wayland-2"))
+        with pytest.raises(ValueError):
+            installer.clipboard_service("enable")
+        assert not any("enable" in call for call in calls)
+        control.bind(str(instance / ".socket.sock"))
+        installer.clipboard_service("enable")
+    assert calls[-2:] == [
+        [
+            "systemctl",
+            "--user",
+            "import-environment",
+            "WAYLAND_DISPLAY",
+            "HYPRLAND_INSTANCE_SIGNATURE",
+            "XDG_CURRENT_DESKTOP",
+        ],
+        ["systemctl", "--user", "enable", "--now", installer.UNIT],
+    ]
+    installer.clipboard_service("disable")
+    assert calls[-1] == ["systemctl", "--user", "disable", "--now", installer.UNIT]
+
+
+def test_clipboard_enable_preserves_niri_precondition(monkeypatch):
+    calls = []
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "niri")
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "stale")
+    monkeypatch.setattr(installer, "run", calls.append)
+    installer.clipboard_service("enable")
+    assert calls[-2:] == [
+        ["systemctl", "--user", "is-active", "niri.service"],
+        ["systemctl", "--user", "enable", "--now", installer.UNIT],
+    ]

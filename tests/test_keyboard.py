@@ -239,3 +239,33 @@ def test_doctor_separates_dependencies_from_runtime(monkeypatch):
     assert value["clipboard"]["watcherRunning"] is True
     assert value["features"]["keyboard"] is False
     assert value["runtimeReady"] is False
+
+
+@pytest.mark.parametrize("session", ["niri.service", "clavis-hyprland.target", None])
+def test_doctor_does_not_require_both_session_units(monkeypatch, session):
+    from key_cli.commands import doctor
+    from key_cli.utils.output import Result
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/fake/" + name)
+    monkeypatch.setattr(doctor, "safe_version", lambda _: "fixture")
+    monkeypatch.setattr(doctor.platform, "platform", lambda: "fixture")
+    monkeypatch.setattr(
+        doctor, "responses", lambda: iter([Result(0, "keyboard.status", {"available": True})])
+    )
+    monkeypatch.setattr(doctor, "watcher_running", lambda: True)
+    active = {session, "clavis-clipboard.service"}
+
+    def probe(argv, **kwargs):
+        return SimpleNamespace(
+            returncode=int("is-active" in argv and argv[-1] not in active), stdout=""
+        )
+
+    monkeypatch.setattr(doctor.subprocess, "run", probe)
+    report = doctor.run(SimpleNamespace()).json()
+    assert report["runtimeReady"] is True
+    assert report["clipboard"]["services"]["niri.service"] == (session == "niri.service")
+    assert report["clipboard"]["services"]["clavis-hyprland.target"] == (
+        session == "clavis-hyprland.target"
+    )
+    active.remove("clavis-clipboard.service")
+    assert doctor.run(SimpleNamespace()).json()["runtimeReady"] is False

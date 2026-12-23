@@ -235,6 +235,10 @@ Doctor adds `keyboard` (the status envelope), `clipboard.watcherRunning`,
 Existing `features.clipboard-watch` and exit codes still describe executable dependencies;
 `features.keyboard` includes actual device availability. Runtime readiness is separate from
 whether a user chooses to enable capture or grant keyboard access.
+The `clipboard.services` map reports `niri.service`, `clavis-hyprland.target` and
+`clavis-clipboard.service` separately. The first two are optional login hooks.
+`runtimeReady` requires keyboard availability, an active clipboard service and a live
+watcher lock. A directly started Hyprland service can be ready without either hook.
 
 ## Recording subscriptions
 

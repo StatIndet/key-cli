@@ -197,7 +197,7 @@ def dev_services(args):
         key = BASE / ".venv/bin/key"
         if not key.is_file():
             raise ValueError("Create .venv and pip install -e '.[dev]' first")
-        # A loaded unit, including a user unit, should be reused, never replaced.
+        # Refresh only our own unchanged development copy. External units stay intact.
         probe = subprocess.run(
             ["systemctl", "--user", "show", UNIT, "--property=LoadState", "--value"],
             capture_output=True,
@@ -205,7 +205,7 @@ def dev_services(args):
             check=False,
         )
         base_exists = probe.returncode == 0 and probe.stdout.strip() == "loaded"
-        if not base_exists and not paths[0].exists():
+        if str(paths[0]) in owned.data["files"] or (not base_exists and not paths[0].exists()):
             owned.write(paths[0], (BASE / "systemd/user" / UNIT).read_bytes())
         owned.write(paths[1], unit_override(key, "clipboard watch", home=Path.home()))
         if args.clavis_unit:

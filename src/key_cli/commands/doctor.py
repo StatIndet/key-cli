@@ -153,7 +153,7 @@ def run(args) -> Result:
     keyboard = next(responses()).json()
     watching = watcher_running()
     services = {}
-    for unit in ("niri.service", "clavis-clipboard.service"):
+    for unit in ("niri.service", "clavis-hyprland.target", "clavis-clipboard.service"):
         try:
             probe = subprocess.run(
                 ["systemctl", "--user", "is-active", unit],
@@ -176,7 +176,9 @@ def run(args) -> Result:
         if path.exists() or path.is_symlink()
     ]
     features["keyboard"] = keyboard["available"]
-    runtime_ready = keyboard["available"] and watching and all(services.values())
+    # Compositor units are alternative login hooks, not watcher prerequisites.
+    # A standalone Hyprland session may also start the service directly.
+    runtime_ready = keyboard["available"] and watching and services["clavis-clipboard.service"]
     payload = {
         "schemaVersion": 1,
         "platform": platform.platform(),
